@@ -113,7 +113,7 @@ class Resolver:
         change_set = ChangeSet(
             compounds=tuple(compounds),
             programs=tuple(programs),
-            gaps=tuple(gap.detail for gap in gaps),
+            gaps=tuple(f"{gap.field}: {gap.detail}" for gap in gaps),
         )
         guarded = self._guard.matching_field(change_set.to_dict())
         if guarded is not None:
@@ -215,11 +215,19 @@ def _blocked(
         target = by_id.get(record.suggested_identity)
         own = owners.get(record.record_id)
         other = owners.get(record.suggested_identity) if target is not None else None
-        if target is None or own is None or other is None or own.identity != other.identity:
-            gaps.append(Gap("identity", record.record_id, "uncertain identity was not merged"))
+        agreed = (
+            target is not None
+            and own is not None
+            and other is not None
+            and own.identity == other.identity
+        )
+        if agreed:
+            continue
+        gaps.append(Gap("identity", record.record_id, "uncertain identity was not merged"))
+        if not _has_key(record):
             blocked.add(record.record_id)
-            if target is not None and not _has_key(target):
-                blocked.add(target.record_id)
+        if target is not None and not _has_key(target):
+            blocked.add(target.record_id)
     return blocked
 
 
@@ -245,17 +253,20 @@ def _compound(
     cid = next((record.cid for record in members if record.cid), None)
     cas = next((record.cas for record in members if record.cas), None)
     inchikey = next((record.inchikey for record in members if record.inchikey), None)
-    related = [
-        (proposal, evidence)
-        for proposal, evidence in accepted
-        if evidence.record_id in active and proposal.field not in _IDENTITY_FIELDS
-    ]
-    citations = _citations(related, cid)
+    owned = [pair for pair in accepted if pair[1].record_id in active]
+    related = [pair for pair in owned if pair[0].field not in _IDENTITY_FIELDS]
+    citations = _citations(owned, cid)
     working, conflicts, unapplied = _values(active, related, incoming.confirmed)
+    record_spans = _record_spans(accepted, active)
     cycle_rows = []
     compound_gaps: list[str] = []
     for job in incoming.cycles:
         if job.record_id not in active:
+            continue
+        missing = _unquoted_cycle(job.request, record_spans)
+        if missing is not None:
+            compound_gaps.append(missing)
+            gaps.append(Gap("cycle", job.record_id, missing))
             continue
         outcome: CycleOutcome = estimate(job.request)
         if outcome.row is None:
@@ -276,6 +287,7 @@ def _compound(
         cid=cid,
         cas=cas,
         inchikey=inchikey,
+        name_spans=_name_spans(accepted, active, name),
         working=working,
         citations=citations,
         conflicts=conflicts,
@@ -286,47 +298,99 @@ def _compound(
 
 
 def _citations(
-    related: list[tuple[Proposal, Evidence]], cid: str | None
+    owned: list[tuple[Proposal, Evidence]], cid: str | None
 ) -> tuple[Citation, ...]:
-    seen: dict[tuple[str, str], Citation] = {}
-    for _, evidence in related:
+    spans_by_source: dict[tuple[str, str], list[str]] = {}
+    for _, evidence in owned:
         key = (evidence.source_key, evidence.source_class)
-        if key in seen:
-            continue
-        public_id = cid if evidence.source_class == "chemistry" else None
-        seen[key] = Citation(
-            source_key=evidence.source_key,
-            source_class=evidence.source_class,
-            public_id=public_id,
+        bucket = spans_by_source.setdefault(key, [])
+        if evidence.span not in bucket:
+            bucket.append(evidence.span)
+    citations: list[Citation] = []
+    for (source_key, source_class), spans in spans_by_source.items():
+        citations.append(
+            Citation(
+                source_key=source_key,
+                source_class=source_class,
+                public_id=cid if source_class == "chemistry" else None,
+                spans=tuple(spans),
+            )
         )
-    return tuple(seen.values())
+    return tuple(citations)
+
+
+def _name_spans(
+    accepted: tuple[tuple[Proposal, Evidence], ...],
+    active: tuple[str, ...],
+    name: str,
+) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            proposal.span
+            for proposal, evidence in accepted
+            if evidence.record_id in active
+            and proposal.field == "name"
+            and proposal.value == name
+        )
+    )
+
+
+def _record_spans(
+    accepted: tuple[tuple[Proposal, Evidence], ...],
+    active: tuple[str, ...],
+) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            evidence.span for _, evidence in accepted if evidence.record_id in active
+        )
+    )
+
+
+def _unquoted_cycle(request: CycleRequest, spans: tuple[str, ...]) -> str | None:
+    required = (
+        ("dose", request.dose_text),
+        ("frequency", request.frequency),
+        ("duration", request.duration_text),
+    )
+    for label, text in required:
+        if text == "" or not any(text in span for span in spans):
+            return f"{label} is not in the evidence"
+    return None
 
 
 def _values(
     active: tuple[str, ...],
     related: list[tuple[Proposal, Evidence]],
     confirmed: tuple[ConfirmedValue, ...],
-) -> tuple[tuple[WorkingValue, ...], tuple[Conflict, ...], tuple[tuple[str, str, str], ...]]:
-    by_field: dict[str, list[tuple[str, str]]] = {}
+) -> tuple[
+    tuple[WorkingValue, ...], tuple[Conflict, ...], tuple[tuple[str, str, str, str], ...]
+]:
+    by_field: dict[str, list[tuple[str, str, str]]] = {}
     for proposal, evidence in related:
-        by_field.setdefault(proposal.field, []).append((evidence.source_key, proposal.value))
+        by_field.setdefault(proposal.field, []).append(
+            (evidence.source_key, proposal.value, proposal.span)
+        )
     confirmed_by_field = {
         item.field: item.value for item in confirmed if item.record_id in active
     }
     working: list[WorkingValue] = []
     conflicts: list[Conflict] = []
-    unapplied: list[tuple[str, str, str]] = []
+    unapplied: list[tuple[str, str, str, str]] = []
     for field, pairs in by_field.items():
-        keys = tuple(dict.fromkeys(source_key for source_key, _ in pairs))
-        distinct = {value for _, value in pairs}
+        keys = tuple(dict.fromkeys(source_key for source_key, _, _ in pairs))
+        distinct = {value for _, value, _ in pairs}
         if field in confirmed_by_field:
             chosen = confirmed_by_field[field]
-            working.append(WorkingValue(field, chosen, keys))
+            spans = tuple(dict.fromkeys(span for _, value, span in pairs if value == chosen))
+            working.append(WorkingValue(field, chosen, keys, spans))
             unapplied.extend(
-                (field, value, source_key) for source_key, value in pairs if value != chosen
+                (field, value, source_key, span)
+                for source_key, value, span in pairs
+                if value != chosen
             )
         elif len(distinct) == 1:
-            working.append(WorkingValue(field, next(iter(distinct)), keys))
+            spans = tuple(dict.fromkeys(span for _, _, span in pairs))
+            working.append(WorkingValue(field, next(iter(distinct)), keys, spans))
         else:
             conflicts.append(Conflict(field, tuple(pairs)))
     return tuple(working), tuple(conflicts), tuple(unapplied)
@@ -342,6 +406,7 @@ def _retirements(identities: tuple[str, ...]) -> tuple[CompoundChange, ...]:
             cid=None,
             cas=None,
             inchikey=None,
+            name_spans=(),
             working=(),
             citations=(),
             conflicts=(),
@@ -370,6 +435,8 @@ def _program(draft: ProgramDraft) -> ProgramChange | Gap:
         for exercise in day.exercises:
             if exercise.set_count < 1 or not _quoted(exercise.name, draft.span):
                 return Gap("program", "exercise", "a program exercise is rejected")
+            if str(exercise.set_count) not in draft.span:
+                return Gap("program", "sets", "a program set count is rejected")
             if not exercise.rep_range or exercise.rep_range not in draft.span:
                 return Gap("program", "reps", "a program rep range is rejected")
             if exercise.rest is not None and exercise.rest not in draft.span:
@@ -388,6 +455,7 @@ def _program(draft: ProgramDraft) -> ProgramChange | Gap:
         source_key=draft.source_key,
         external_id=draft.external_id,
         title=draft.title,
+        span=draft.span,
         days=tuple(days),
     )
 

@@ -54,6 +54,18 @@ def _blobs(incoming: Incoming) -> tuple[str, ...]:
     for draft in incoming.programs:
         texts.append(draft.span)
         texts.append(draft.title)
+    for job in incoming.cycles:
+        request = job.request
+        texts.extend(
+            (
+                request.level,
+                request.dose_text,
+                request.frequency,
+                request.duration_text,
+                request.compound_name,
+                request.dose_origin,
+            )
+        )
     return tuple(texts)
 
 

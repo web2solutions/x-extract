@@ -62,7 +62,11 @@ class CycleRow:
     price_high_used: str
     total_low_usd: str
     total_high_usd: str
+    dose_text: str
+    frequency: str
+    duration_text: str
     label: str = "estimate"
+    notice: str = "estimate, not an offer and not a member dose"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,9 @@ def estimate(request: CycleRequest) -> CycleOutcome:
             price_high_used=label_high,
             total_low_usd=_plain(price_low * Decimal(vials_low)),
             total_high_usd=_plain(price_high * Decimal(vials_high)),
+            dose_text=request.dose_text,
+            frequency=request.frequency,
+            duration_text=request.duration_text,
         ),
         None,
     )

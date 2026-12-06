@@ -18,6 +18,7 @@ class Citation:
     title: str | None = None
     journal: str | None = None
     year: str | None = None
+    spans: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,12 +26,13 @@ class WorkingValue:
     field: str
     value: str
     source_keys: tuple[str, ...]
+    spans: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class Conflict:
     field: str
-    values: tuple[tuple[str, str], ...]
+    values: tuple[tuple[str, str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,10 +58,11 @@ class CompoundChange:
     cid: str | None
     cas: str | None
     inchikey: str | None
+    name_spans: tuple[str, ...]
     working: tuple[WorkingValue, ...]
     citations: tuple[Citation, ...]
     conflicts: tuple[Conflict, ...]
-    unapplied: tuple[tuple[str, str, str], ...]
+    unapplied: tuple[tuple[str, str, str, str], ...]
     gaps: tuple[str, ...]
     cycle: tuple[CycleRow, ...]
 
@@ -70,6 +73,7 @@ class ProgramChange:
     source_key: str
     external_id: str
     title: str
+    span: str
     days: tuple[ProgramDayRow, ...]
 
 
@@ -95,12 +99,18 @@ def _compound(item: CompoundChange) -> dict[str, Json]:
         "action": item.action,
         "identity": item.identity,
         "name": item.name,
+        "name_spans": list(item.name_spans),
         "aliases": list(item.aliases),
         "cid": item.cid,
         "cas": item.cas,
         "inchikey": item.inchikey,
         "working": [
-            {"field": value.field, "value": value.value, "source_keys": list(value.source_keys)}
+            {
+                "field": value.field,
+                "value": value.value,
+                "source_keys": list(value.source_keys),
+                "spans": list(value.spans),
+            }
             for value in item.working
         ],
         "citations": [
@@ -111,6 +121,7 @@ def _compound(item: CompoundChange) -> dict[str, Json]:
                 "title": citation.title,
                 "journal": citation.journal,
                 "year": citation.year,
+                "spans": list(citation.spans),
             }
             for citation in item.citations
         ],
@@ -118,15 +129,15 @@ def _compound(item: CompoundChange) -> dict[str, Json]:
             {
                 "field": conflict.field,
                 "values": [
-                    {"source_key": source_key, "value": value}
-                    for source_key, value in conflict.values
+                    {"source_key": source_key, "value": value, "span": span}
+                    for source_key, value, span in conflict.values
                 ],
             }
             for conflict in item.conflicts
         ],
         "unapplied": [
-            {"field": field, "value": value, "source_key": source_key}
-            for field, value, source_key in item.unapplied
+            {"field": field, "value": value, "source_key": source_key, "span": span}
+            for field, value, source_key, span in item.unapplied
         ],
         "gaps": list(item.gaps),
         "cycle": [_cycle(row) for row in item.cycle],
@@ -146,7 +157,11 @@ def _cycle(row: CycleRow) -> dict[str, Json]:
         "price_high_used": row.price_high_used,
         "total_low_usd": row.total_low_usd,
         "total_high_usd": row.total_high_usd,
+        "dose_text": row.dose_text,
+        "frequency": row.frequency,
+        "duration_text": row.duration_text,
         "label": row.label,
+        "notice": row.notice,
     }
 
 
@@ -156,6 +171,7 @@ def _program(item: ProgramChange) -> dict[str, Json]:
         "source_key": item.source_key,
         "external_id": item.external_id,
         "title": item.title,
+        "span": item.span,
         "days": [
             {
                 "label": day.label,
