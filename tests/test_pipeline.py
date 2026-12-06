@@ -17,6 +17,37 @@ def _holdout() -> HoldoutReport:
     )
 
 
+def test_extractor_rejects_food_field() -> None:
+    evidence = Evidence("e1", "r1", "src-a", "catalog", "loc", "food protein 0 g", "food.protein")
+    extractor = TrainableExtractor(ModelVersionGate())
+    result = extractor.propose(evidence, "0", "food.protein", "protein 0 g", _holdout())
+    assert isinstance(result, Gap)
+
+
+def test_missing_chemistry_key_is_not_inserted() -> None:
+    guard = NameGuard(())
+    resolver = Resolver(guard, ModelVersionGate())
+    evidence = Evidence(
+        "e1",
+        "r1",
+        "src-a",
+        "catalog",
+        "loc",
+        "name Alpha Compound kind compound",
+        "name",
+    )
+    proposals = (
+        Proposal("e1", "name", "Alpha Compound", "name Alpha Compound", "v1"),
+        Proposal("e1", "kind", "compound", "kind compound", "v1"),
+    )
+    resolution = resolver.resolve(
+        Incoming(evidence=(evidence,), proposals=proposals, holdout=_holdout())
+    )
+    assert resolution.change_set is not None
+    assert resolution.change_set.compounds == ()
+    assert any("missing chemistry key" in gap for gap in resolution.change_set.gaps)
+
+
 def test_extractor_rejects_food_number() -> None:
     evidence = Evidence("e1", "r1", "src-a", "catalog", "loc", "protein 0 g", "nutrient.protein")
     extractor = TrainableExtractor(ModelVersionGate())
@@ -94,12 +125,13 @@ def test_logged_session_program_rejected() -> None:
 def test_name_guard_blocks_output(tmp_path: Path) -> None:
     guard = NameGuard(("forbidden-token",))
     resolver = Resolver(guard, ModelVersionGate())
-    quoted = "name forbidden-token kind compound"
+    quoted = "name forbidden-token cid 9 kind compound"
     evidence = Evidence("e1", "r1", "src-a", "catalog", "loc", quoted, "name")
     proposal = Proposal("e1", "name", "forbidden-token", "name forbidden-token", "v1")
+    cid = Proposal("e1", "cid", "9", "cid 9", "v1")
     kind = Proposal("e1", "kind", "compound", "kind compound", "v1")
     resolution = resolver.resolve(
-        Incoming(evidence=(evidence,), proposals=(proposal, kind), holdout=_holdout())
+        Incoming(evidence=(evidence,), proposals=(proposal, cid, kind), holdout=_holdout())
     )
     assert resolution.change_set is None
     assert resolution.refusal == "name guard"
@@ -111,7 +143,7 @@ def test_name_guard_blocks_output(tmp_path: Path) -> None:
     out = tmp_path / "out.json"
     pipeline = Pipeline(resolver, (), {})
     result = pipeline.run(
-        Incoming(evidence=(evidence,), proposals=(proposal, kind), holdout=_holdout()),
+        Incoming(evidence=(evidence,), proposals=(proposal, cid, kind), holdout=_holdout()),
         out,
     )
     assert result.refusal == "name guard"
@@ -126,6 +158,59 @@ def test_missing_secret_refuses_write(tmp_path: Path) -> None:
     result = pipeline.run(Incoming(), out)
     assert result.refusal == "missing secret"
     assert not out.exists()
+
+
+def test_program_title_outside_span_is_rejected() -> None:
+    resolver = Resolver(NameGuard(()), ModelVersionGate())
+    draft = ProgramDraft(
+        "prog-src",
+        "ext-1",
+        "Push day",
+        "Day 1 Bench 3 8-12",
+        "template",
+        (ProgramDay("Day 1", (ProgramExercise("Bench", 3, "8-12", None),)),),
+    )
+    resolution = resolver.resolve(Incoming(programs=(draft,), holdout=_holdout()))
+    assert resolution.change_set is not None
+    assert resolution.change_set.programs == ()
+    text = resolution.change_set.to_json()
+    assert "Push day" not in text
+    assert any(gap.startswith("title:") for gap in resolution.change_set.gaps)
+
+
+def test_confirmed_value_is_not_replaced() -> None:
+    from x_extract.evidence import ConfirmedValue
+
+    resolver = Resolver(NameGuard(()), ModelVersionGate())
+    quoted = "name Example Compound cid 77 kind compound dose 500 mcg"
+    evidence = (
+        Evidence("e1", "main", "src-a", "catalog", "loc-a", quoted, "dose"),
+        Evidence("e2", "main", "src-b", "catalog", "loc-b", "dose 250 mcg", "dose"),
+    )
+    proposals = (
+        Proposal("e1", "name", "Example Compound", "name Example Compound", "v1"),
+        Proposal("e1", "cid", "77", "cid 77", "v1"),
+        Proposal("e1", "kind", "compound", "kind compound", "v1"),
+        Proposal("e2", "dose", "250 mcg", "dose 250 mcg", "v1"),
+    )
+    confirmed = (ConfirmedValue("main", "dose", "500 mcg", "dose 500 mcg"),)
+    resolution = resolver.resolve(
+        Incoming(
+            evidence=evidence,
+            proposals=proposals,
+            confirmed=confirmed,
+            holdout=_holdout(),
+        )
+    )
+    assert resolution.change_set is not None
+    compound = resolution.change_set.compounds[0]
+    dose = next(item for item in compound.working if item.field == "dose")
+    assert dose.value == "500 mcg"
+    assert dose.confirmed is True
+    assert "500 mcg" in dose.spans[0]
+    assert "src-b" not in dose.source_keys
+    unapplied = compound.unapplied
+    assert any(value == "250 mcg" and key == "src-b" for _, value, key, _ in unapplied)
 
 
 def test_collector_and_extractor_do_not_build_change_set() -> None:

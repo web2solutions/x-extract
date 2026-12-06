@@ -45,9 +45,7 @@ def cluster_records(records: tuple[IdentityRecord, ...]) -> ClusterResult:
                 if _same_name(compounds[left], compounds[right]):
                     collisions.append((compounds[left].record_id, compounds[right].record_id))
                 continue
-            if _shared_key(compounds[left], compounds[right]) or _same_name(
-                compounds[left], compounds[right]
-            ):
+            if _shared_key(compounds[left], compounds[right]):
                 union(left, right)
 
     grouped: dict[int, list[IdentityRecord]] = {}

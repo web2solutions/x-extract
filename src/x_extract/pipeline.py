@@ -51,6 +51,8 @@ def _blobs(incoming: Incoming) -> tuple[str, ...]:
         texts.extend((evidence.span, evidence.source_key, evidence.locator, evidence.field))
     for proposal in incoming.proposals:
         texts.extend((proposal.value, proposal.span, proposal.field))
+    for item in incoming.confirmed:
+        texts.extend((item.value, item.span, item.field))
     for draft in incoming.programs:
         texts.append(draft.span)
         texts.append(draft.title)

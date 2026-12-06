@@ -22,6 +22,7 @@ from x_extract.evidence import (
     ProgramDraft,
     Proposal,
     RecordKind,
+    food_number,
 )
 from x_extract.holdout import HoldoutReport, ModelVersionGate
 from x_extract.identity import Cluster, cluster_records
@@ -95,9 +96,12 @@ class Resolver:
         compounds: list[CompoundChange] = []
         for group in grouped.clusters:
             active = tuple(record_id for record_id in group.record_ids if record_id not in blocked)
-            if not active or group.identity == "name:":
+            if not active or group.identity.startswith("name:"):
                 if group.identity == "name:":
-                    gaps.append(Gap("identity", group.record_ids[0], "the record has no identity"))
+                    detail = "the record has no identity"
+                else:
+                    detail = "a missing chemistry key blocks the insert"
+                gaps.append(Gap("identity", group.record_ids[0], detail))
                 continue
             compounds.append(
                 _compound(group, active, by_record, accepted, incoming, gaps)
@@ -146,7 +150,7 @@ def _accepted(
         ):
             gaps.append(Gap("span", proposal.field, "the span is not in the evidence"))
             continue
-        if proposal.field.startswith("nutrient"):
+        if food_number(proposal.field):
             gaps.append(Gap("food", proposal.field, "a food number is not a training target"))
             continue
         accepted.append((proposal, matched))
@@ -166,11 +170,15 @@ def _records(
             (proposal.suggested_identity for proposal, _ in pairs if proposal.suggested_identity),
             None,
         )
+        kind_value = _unique(pairs, "kind")
+        if kind_value not in {"compound", "stack", "blend", "comparison"}:
+            gaps.append(Gap("identity", record_id, "kind is not in the evidence"))
+            continue
         records.append(
             IdentityRecord(
                 record_id=record_id,
                 name=_unique(pairs, "name") or "",
-                kind=_kind(_unique(pairs, "kind")),
+                kind=_kind(kind_value),
                 cid=_unique(pairs, "cid"),
                 cas=_unique(pairs, "cas"),
                 inchikey=_unique(pairs, "inchikey"),
@@ -256,8 +264,9 @@ def _compound(
     owned = [pair for pair in accepted if pair[1].record_id in active]
     related = [pair for pair in owned if pair[0].field not in _IDENTITY_FIELDS]
     citations = _citations(owned, cid)
-    working, conflicts, unapplied = _values(active, related, incoming.confirmed)
     record_spans = _record_spans(accepted, active)
+    confirmed = _confirmed_map(active, incoming.confirmed, record_spans, gaps)
+    working, conflicts, unapplied = _values(related, confirmed)
     cycle_rows = []
     compound_gaps: list[str] = []
     for job in incoming.cycles:
@@ -358,10 +367,32 @@ def _unquoted_cycle(request: CycleRequest, spans: tuple[str, ...]) -> str | None
     return None
 
 
-def _values(
+def _confirmed_map(
     active: tuple[str, ...],
-    related: list[tuple[Proposal, Evidence]],
     confirmed: tuple[ConfirmedValue, ...],
+    evidence_spans: tuple[str, ...],
+    gaps: list[Gap],
+) -> dict[str, ConfirmedValue]:
+    chosen: dict[str, ConfirmedValue] = {}
+    for item in confirmed:
+        if item.record_id not in active:
+            continue
+        quoted = (
+            item.value != ""
+            and item.span != ""
+            and item.value in item.span
+            and any(item.span in span for span in evidence_spans)
+        )
+        if not quoted:
+            gaps.append(Gap("confirmed", item.field, "the confirmed value is not in the evidence"))
+            continue
+        chosen[item.field] = item
+    return chosen
+
+
+def _values(
+    related: list[tuple[Proposal, Evidence]],
+    confirmed: dict[str, ConfirmedValue],
 ) -> tuple[
     tuple[WorkingValue, ...], tuple[Conflict, ...], tuple[tuple[str, str, str, str], ...]
 ]:
@@ -370,29 +401,39 @@ def _values(
         by_field.setdefault(proposal.field, []).append(
             (evidence.source_key, proposal.value, proposal.span)
         )
-    confirmed_by_field = {
-        item.field: item.value for item in confirmed if item.record_id in active
-    }
     working: list[WorkingValue] = []
     conflicts: list[Conflict] = []
     unapplied: list[tuple[str, str, str, str]] = []
     for field, pairs in by_field.items():
-        keys = tuple(dict.fromkeys(source_key for source_key, _, _ in pairs))
-        distinct = {value for _, value, _ in pairs}
-        if field in confirmed_by_field:
-            chosen = confirmed_by_field[field]
-            spans = tuple(dict.fromkeys(span for _, value, span in pairs if value == chosen))
-            working.append(WorkingValue(field, chosen, keys, spans))
+        if field in confirmed:
+            item = confirmed[field]
+            spans = tuple(
+                dict.fromkeys(
+                    (item.span, *(span for _, value, span in pairs if value == item.value))
+                )
+            )
+            keys = tuple(
+                dict.fromkeys(source_key for source_key, value, _ in pairs if value == item.value)
+            )
+            working.append(WorkingValue(field, item.value, keys, spans, True))
             unapplied.extend(
                 (field, value, source_key, span)
                 for source_key, value, span in pairs
-                if value != chosen
+                if value != item.value
             )
-        elif len(distinct) == 1:
+            continue
+        distinct = {value for _, value, _ in pairs}
+        keys = tuple(dict.fromkeys(source_key for source_key, _, _ in pairs))
+        if len(distinct) == 1:
             spans = tuple(dict.fromkeys(span for _, _, span in pairs))
             working.append(WorkingValue(field, next(iter(distinct)), keys, spans))
         else:
             conflicts.append(Conflict(field, tuple(pairs)))
+    covered = set(by_field)
+    for field, item in confirmed.items():
+        if field in covered:
+            continue
+        working.append(WorkingValue(field, item.value, (), (item.span,), True))
     return tuple(working), tuple(conflicts), tuple(unapplied)
 
 

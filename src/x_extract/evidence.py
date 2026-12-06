@@ -76,3 +76,9 @@ class ConfirmedValue:
     record_id: str
     field: str
     value: str
+    span: str
+
+
+def food_number(field: str) -> bool:
+    """A food or nutrient figure is not a training target."""
+    return field.split(".", 1)[0] in {"food", "nutrient", "nutrients"}

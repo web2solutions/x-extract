@@ -23,3 +23,13 @@ def test_same_cid_clusters() -> None:
 
 def test_normalize_name() -> None:
     assert normalize_name("Peptide-One") == normalize_name("peptide one")
+
+
+
+def test_similar_names_without_keys_stay_apart() -> None:
+    records = (
+        IdentityRecord("a", "Alpha Compound", "compound"),
+        IdentityRecord("b", "Alpha-Compound", "compound"),
+    )
+    result = cluster_records(records)
+    assert len(result.clusters) == 2

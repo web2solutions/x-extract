@@ -27,6 +27,7 @@ class WorkingValue:
     value: str
     source_keys: tuple[str, ...]
     spans: tuple[str, ...]
+    confirmed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +111,7 @@ def _compound(item: CompoundChange) -> dict[str, Json]:
                 "value": value.value,
                 "source_keys": list(value.source_keys),
                 "spans": list(value.spans),
+                "confirmed": value.confirmed,
             }
             for value in item.working
         ],

@@ -1,6 +1,6 @@
 """Propose a fact only when the evidence quotes it."""
 
-from x_extract.evidence import Evidence, Gap, Proposal
+from x_extract.evidence import Evidence, Gap, Proposal, food_number
 from x_extract.holdout import HoldoutReport, ModelVersionGate
 
 
@@ -21,7 +21,7 @@ class TrainableExtractor:
     ) -> Proposal | Gap:
         if not self._gate.allows(report) or report is None:
             return Gap("model", field, "model version has not passed the holdout")
-        if field.startswith("nutrient"):
+        if food_number(field):
             return Gap("food", field, "a food number is not a training target")
         if span == "" or span not in evidence.span or value == "" or value not in span:
             return Gap("span", field, "the span is not in the evidence")
