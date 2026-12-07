@@ -1,0 +1,111 @@
+{
+  "compounds": [
+    {
+      "action": "insert",
+      "aliases": [],
+      "cas": null,
+      "cid": "439302",
+      "citations": [
+        {
+          "journal": null,
+          "public_id": "439302",
+          "source_class": "chemistry",
+          "source_key": "chem-1",
+          "spans": [
+            "439302, \"RecordTitle\": \"Oxytocin",
+            "this compound",
+            "Parenteral - General injections - unspecified: 10 IU per mL"
+          ],
+          "title": null,
+          "year": null
+        }
+      ],
+      "conflicts": [],
+      "cycle": [],
+      "gaps": [],
+      "identity": "cid:439302",
+      "inchikey": null,
+      "name": "Oxytocin",
+      "name_spans": [
+        "Oxytocin"
+      ],
+      "unapplied": [],
+      "working": [
+        {
+          "confirmed": false,
+          "field": "concentration",
+          "source_keys": [
+            "chem-1"
+          ],
+          "spans": [
+            "10 IU per mL"
+          ],
+          "value": "10 IU per mL"
+        }
+      ]
+    },
+    {
+      "action": "insert",
+      "aliases": [],
+      "cas": null,
+      "cid": "12345",
+      "citations": [
+        {
+          "journal": null,
+          "public_id": null,
+          "source_class": "catalog",
+          "source_key": "cat-1",
+          "spans": [
+            "name Example Compound cid 12345 kind compound dose 500 mcg daily for 28 days vial 10 mg price 50 USD"
+          ],
+          "title": null,
+          "year": null
+        }
+      ],
+      "conflicts": [],
+      "cycle": [
+        {
+          "amount_high_mg": "14",
+          "amount_low_mg": "14",
+          "dose_text": "500 mcg",
+          "duration_text": "28 days",
+          "frequency": "daily",
+          "label": "estimate",
+          "level": "standard",
+          "notice": "estimate, not an offer and not a member dose",
+          "price_high_used": "reference",
+          "price_low_used": "reference",
+          "total_high_usd": "100",
+          "total_low_usd": "100",
+          "unit_price_high_usd": "50",
+          "unit_price_low_usd": "50",
+          "vials_high": 2,
+          "vials_low": 2
+        }
+      ],
+      "gaps": [],
+      "identity": "cid:12345",
+      "inchikey": null,
+      "name": "Example Compound",
+      "name_spans": [
+        "Example Compound"
+      ],
+      "unapplied": [],
+      "working": [
+        {
+          "confirmed": false,
+          "field": "dose",
+          "source_keys": [
+            "cat-1"
+          ],
+          "spans": [
+            "500 mcg"
+          ],
+          "value": "500 mcg"
+        }
+      ]
+    }
+  ],
+  "gaps": [],
+  "programs": []
+}
