@@ -8,6 +8,7 @@ from x_extract.change_set import (
     Citation,
     CompoundChange,
     Conflict,
+    GuideChange,
     ProgramChange,
     ProgramDayRow,
     ProgramExerciseRow,
@@ -127,6 +128,23 @@ class Resolver:
                 "name guard",
             )
         return Resolution(change_set, tuple(gaps), None)
+
+    def write_guides(self, guides: tuple[GuideChange, ...]) -> Resolution:
+        """The only writer of a peptide-guide change set. A guarded name writes nothing."""
+        change_set = ChangeSet(
+            compounds=(),
+            programs=(),
+            gaps=tuple(f"{item.slug}:{gap}" for item in guides for gap in item.gaps),
+            guides=guides,
+        )
+        guarded = self._guard.matching_field(change_set.to_dict())
+        if guarded is not None:
+            return Resolution(
+                None,
+                (Gap("name_guard", guarded, "a guarded name matched"),),
+                "name guard",
+            )
+        return Resolution(change_set, (), None)
 
 
 def _accepted(

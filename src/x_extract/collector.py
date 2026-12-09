@@ -69,6 +69,7 @@ class PublicPageCollector:
         self._timeout = timeout_seconds
         self._min_interval = min_interval_seconds
         self._cache: dict[str, Evidence] = {}
+        self._bodies: dict[str, PageResponse] = {}
         self._robots: dict[str, RobotFileParser | None] = {}
         self._last_fetch: dict[str, float] = {}
 
@@ -109,6 +110,22 @@ class PublicPageCollector:
         self._cache[locator] = evidence
         return evidence
 
+    def collect_span(self, request: PageRequest, quote: str) -> Evidence | Gap:
+        """Keep one quote from a page. A second quote does not fetch that page again."""
+        locator = hashlib.sha256(request.url.encode()).hexdigest()[:16]
+        previous_picker = self._picker
+        previous_evidence = self._cache.get(locator)
+        self._picker = LiteralPicker(quote)
+        self._cache.pop(locator, None)
+        try:
+            return self.collect(request)
+        finally:
+            self._picker = previous_picker
+            if previous_evidence is not None:
+                self._cache[locator] = previous_evidence
+            else:
+                self._cache.pop(locator, None)
+
     def _robots_for(self, scheme: str, host: str) -> RobotFileParser | None:
         if host in self._robots:
             return self._robots[host]
@@ -127,8 +144,13 @@ class PublicPageCollector:
         return parser
 
     def _get(self, url: str, host: str) -> PageResponse:
+        cached = self._bodies.get(url)
+        if cached is not None:
+            return cached
         self._throttle(host)
-        return self._transport.get(url, self._timeout)
+        response = self._transport.get(url, self._timeout)
+        self._bodies[url] = response
+        return response
 
     def _throttle(self, host: str) -> None:
         previous = self._last_fetch.get(host)
