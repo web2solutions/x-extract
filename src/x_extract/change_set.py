@@ -7,7 +7,7 @@ from typing import Literal
 from x_extract.cycle import CycleRow
 
 Action = Literal["insert", "update", "retire"]
-Json = None | str | int | bool | list["Json"] | dict[str, "Json"]
+Json = None | str | int | float | bool | list["Json"] | dict[str, "Json"]
 
 
 @dataclass(frozen=True, slots=True)

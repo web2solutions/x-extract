@@ -189,7 +189,9 @@ def _filled(value: object) -> Json | None:
     if isinstance(value, bool) or isinstance(value, (int, float)):
         return _number(value) if not isinstance(value, bool) else value
     if isinstance(value, list):
-        items = [item for item in (_filled(entry) for entry in value) if item is not None]
+        items: list[Json] = [
+            item for item in (_filled(entry) for entry in value) if item is not None
+        ]
         return items or None
     if isinstance(value, dict):
         kept: dict[str, Json] = {}
