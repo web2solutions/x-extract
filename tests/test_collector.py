@@ -128,3 +128,35 @@ def test_robots_judged_per_url() -> None:
     assert transport.calls.count("https://example.test/robots.txt") == 1
     assert "https://example.test/blocked" not in transport.calls
     assert transport.calls.count("https://example.test/open") == 1
+
+
+def test_collect_span_fetches_the_page_once() -> None:
+    transport = FakeTransport(
+        {
+            "https://example.test/robots.txt": "User-agent: *\nAllow: /\n",
+            "https://example.test/item": "alpha quote and beta quote",
+        }
+    )
+    clock = FakeClock()
+    collector = PublicPageCollector(
+        transport,
+        clock,
+        LiteralPicker("unused"),
+        timeout_seconds=1.0,
+        min_interval_seconds=0.0,
+    )
+    first = collector.collect_span(
+        PageRequest("e1", "r1", "src", "catalog", "https://example.test/item", "note"),
+        "alpha quote",
+    )
+    second = collector.collect_span(
+        PageRequest("e2", "r1", "src", "catalog", "https://example.test/item", "note"),
+        "beta quote",
+    )
+    from x_extract.evidence import Evidence
+
+    assert isinstance(first, Evidence)
+    assert isinstance(second, Evidence)
+    assert first.span == "alpha quote"
+    assert second.span == "beta quote"
+    assert transport.calls.count("https://example.test/item") == 1

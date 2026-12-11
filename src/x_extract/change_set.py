@@ -7,7 +7,7 @@ from typing import Literal
 from x_extract.cycle import CycleRow
 
 Action = Literal["insert", "update", "retire"]
-Json = None | str | int | bool | list["Json"] | dict[str, "Json"]
+Json = None | str | int | float | bool | list["Json"] | dict[str, "Json"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,16 +79,39 @@ class ProgramChange:
 
 
 @dataclass(frozen=True, slots=True)
+class GuideChange:
+    """One quoted peptide-guide record. Numbers stay numbers. A missing fact is null."""
+
+    slug: str
+    name: str
+    published: bool
+    category_slug: str
+    category_name_en: str
+    category_name_pt: str
+    category_color: str | None
+    scalars: dict[str, Json]
+    texts: dict[str, Json]
+    reconstitution: Json
+    syringe: Json
+    protocol_tiers: Json
+    blend_components: Json
+    gaps: tuple[str, ...]
+    insights: dict[str, Json] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ChangeSet:
     compounds: tuple[CompoundChange, ...]
     programs: tuple[ProgramChange, ...]
     gaps: tuple[str, ...]
+    guides: tuple[GuideChange, ...] = ()
 
     def to_dict(self) -> dict[str, Json]:
         return {
             "compounds": [_compound(item) for item in self.compounds],
             "programs": [_program(item) for item in self.programs],
             "gaps": list(self.gaps),
+            "guides": [_guide(item) for item in self.guides],
         }
 
     def to_json(self) -> str:
@@ -165,6 +188,30 @@ def _cycle(row: CycleRow) -> dict[str, Json]:
         "label": row.label,
         "notice": row.notice,
     }
+
+
+def _guide(item: GuideChange) -> dict[str, Json]:
+    body: dict[str, Json] = {
+        "slug": item.slug,
+        "name": item.name,
+        "published": item.published,
+        "category": {
+            "slug": item.category_slug,
+            "nameEn": item.category_name_en,
+            "namePt": item.category_name_pt,
+            "color": item.category_color,
+        },
+        "scalars": item.scalars,
+        "texts": item.texts,
+        "reconstitution": item.reconstitution,
+        "syringe": item.syringe,
+        "protocolTiers": item.protocol_tiers,
+        "blendComponents": item.blend_components,
+        "gaps": list(item.gaps),
+    }
+    if item.insights is not None:
+        body["insights"] = item.insights
+    return body
 
 
 def _program(item: ProgramChange) -> dict[str, Json]:
