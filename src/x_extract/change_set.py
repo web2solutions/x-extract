@@ -96,6 +96,7 @@ class GuideChange:
     protocol_tiers: Json
     blend_components: Json
     gaps: tuple[str, ...]
+    insights: dict[str, Json] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +191,7 @@ def _cycle(row: CycleRow) -> dict[str, Json]:
 
 
 def _guide(item: GuideChange) -> dict[str, Json]:
-    return {
+    body: dict[str, Json] = {
         "slug": item.slug,
         "name": item.name,
         "published": item.published,
@@ -208,6 +209,9 @@ def _guide(item: GuideChange) -> dict[str, Json]:
         "blendComponents": item.blend_components,
         "gaps": list(item.gaps),
     }
+    if item.insights is not None:
+        body["insights"] = item.insights
+    return body
 
 
 def _program(item: ProgramChange) -> dict[str, Json]:

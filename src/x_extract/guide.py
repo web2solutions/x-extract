@@ -126,6 +126,9 @@ def quote_guide(row: dict[str, object], guard: NameGuard) -> GuideChange | None:
     if row.get("hasMoleculeDescriptions") is True:
         gaps.append("moleculeDescriptions")
     published = row.get("Published") is True
+    insights = quote_insights(row.get("Insights"), guard)
+    if row.get("Insights") is not None and insights is None:
+        gaps.append("insights")
     return GuideChange(
         slug=slug,
         name=name,
@@ -141,7 +144,63 @@ def quote_guide(row: dict[str, object], guard: NameGuard) -> GuideChange | None:
         protocol_tiers=protocol_tiers,
         blend_components=blend_components,
         gaps=tuple(dict.fromkeys(gaps)),
+        insights=insights,
     )
+
+
+def quote_insights(raw: object, guard: NameGuard) -> dict[str, Json] | None:
+    """Structured guide insights.
+
+    Empty and null leaves are omitted. A blocked name drops the block.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if _blocked(guard, json.dumps(raw, default=str)):
+        return None
+    filled = _filled(raw)
+    if not isinstance(filled, dict):
+        return None
+    return filled
+
+
+def technical_figure(left: Json | None, right: Json | None, third: Json | None) -> Json | None:
+    """A measured figure. Agreement stands. A disagreement keeps only the third measurement."""
+    if left is None:
+        return right
+    if right is None or left == right:
+        return left
+    return third
+
+
+def keep_cycles(*groups: list[dict[str, Json]]) -> list[dict[str, Json]]:
+    """Every described cycle is kept. A second guide does not replace the first."""
+    kept: list[dict[str, Json]] = []
+    for group in groups:
+        kept.extend(group)
+    return kept
+
+
+def _filled(value: object) -> Json | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    if isinstance(value, bool) or isinstance(value, (int, float)):
+        return _number(value) if not isinstance(value, bool) else value
+    if isinstance(value, list):
+        items = [item for item in (_filled(entry) for entry in value) if item is not None]
+        return items or None
+    if isinstance(value, dict):
+        kept: dict[str, Json] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or key.strip() == "":
+                continue
+            filled = _filled(item)
+            if filled is not None:
+                kept[key] = filled
+        return kept or None
+    return None
 
 
 def _scalars(row: dict[str, object], guard: NameGuard, gaps: list[str]) -> dict[str, Json]:
@@ -278,7 +337,9 @@ def _scalars_of(record: dict[str, object]) -> dict[str, Json]:
             kept[str(key)] = item
         elif isinstance(item, bool):
             continue
-        elif isinstance(item, (int, float)) and (not isinstance(item, float) or math.isfinite(item)):
+        elif isinstance(item, (int, float)) and (
+            not isinstance(item, float) or math.isfinite(item)
+        ):
             number = _number(item)
             if number is not None:
                 kept[str(key)] = number
