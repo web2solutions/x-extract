@@ -14,7 +14,8 @@ import (
 	"github.com/parquet-go/parquet-go"
 )
 
-var tables = strings.Fields("catalog_import_runs catalog_recipe_diets catalog_recipe_items catalog_recipes diet_menus diet_pages food_aliases food_confirmations food_ingredient_scientific_names food_nutrients food_source_ids foods glossary_terms guide_articles guide_categories guide_recommendations guide_recommendation_publications guide_recommendation_sets library_exercises product_categories product_citations product_field_values product_formula_components product_import_profiles product_launch product_texts products program_days program_exercises programs published_measures published_nutrients stack_members stack_phases stacks")
+var originalTables = strings.Fields("catalog_import_runs catalog_recipe_diets catalog_recipe_items catalog_recipes diet_menus diet_pages food_aliases food_confirmations food_ingredient_scientific_names food_nutrients food_source_ids foods glossary_terms guide_articles guide_categories guide_recommendations guide_recommendation_publications guide_recommendation_sets library_exercises product_categories product_citations product_field_values product_formula_components product_import_profiles product_launch product_texts products program_days program_exercises programs published_measures published_nutrients stack_members stack_phases stacks")
+var tables = append(originalTables[:len(originalTables):len(originalTables)], "nutrient_estimates", "food_index_sources")
 var invalid = errors.New("incomplete or damaged catalog")
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -37,7 +38,12 @@ func verify(dir string) error {
 		return invalid
 	}
 	required := []string{"silver.parquet", "quality.jsonl", "seeds.json", "complete.json"}
-	for _, name := range tables {
+	inventory := tables
+	// Existing, content-addressed 35-family runs remain readable.
+	if _, ok := sums["food_index_sources.jsonl"]; !ok {
+		inventory = originalTables
+	}
+	for _, name := range inventory {
 		required = append(required, name+".jsonl")
 	}
 	if _, ok := sums["review.json"]; ok {
@@ -124,8 +130,11 @@ func (s *snapshot) ingest(table string, b []byte) error {
 }
 func (s *snapshot) load(input string) error {
 	meta, err := read(input, "complete.json")
-	var header struct{ Tables []string }
-	if err != nil || json.Unmarshal(meta, &header) != nil || strings.Join(header.Tables, " ") != strings.Join(tables, " ") {
+	var header struct {
+		Tables []string
+		Counts map[string]int
+	}
+	if err != nil || json.Unmarshal(meta, &header) != nil || len(header.Counts) != len(tables) || strings.Join(header.Tables, " ") != strings.Join(tables, " ") {
 		return invalid
 	}
 	if err = s.put("complete.json", meta); err != nil {
@@ -135,6 +144,14 @@ func (s *snapshot) load(input string) error {
 		b, err := read(input, table+".jsonl")
 		if err != nil {
 			return err
+		}
+		count, ok := header.Counts[table]
+		actual := 0
+		if len(b) > 0 {
+			actual = bytes.Count(b, []byte("\n")) + 1
+		}
+		if !ok || count != actual {
+			return invalid
 		}
 		if err = s.ingest(table, b); err != nil {
 			return err

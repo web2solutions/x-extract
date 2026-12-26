@@ -16,7 +16,13 @@ func TestCatalogRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	meta, _ := json.Marshal(map[string]any{"tables": tables})
+	counts := map[string]int{}
+	for _, k := range tables {
+		counts[k] = 0
+	}
+	counts["product_field_values"] = 3
+	counts["food_nutrients"] = 1
+	meta, _ := json.Marshal(map[string]any{"tables": tables, "counts": counts})
 	put("complete.json", string(meta))
 	for _, k := range tables {
 		put(k+".jsonl", "")
@@ -43,6 +49,15 @@ func TestCatalogRead(t *testing.T) {
 	if err != nil || dir != again {
 		t.Fatal(again, err)
 	}
+	// 034/T-002: the same file set with a truncated family must fail.
+	put("food_nutrients.jsonl", "")
+	if _, err = build(input, root, patterns); err == nil {
+		t.Fatal("missing nutrient row")
+	}
+	put("food_nutrients.jsonl", `{"food_id":"f","nutrient":"a","working":5,"snapshot":0}`)
+	counts["products"] = 1
+	meta, _ = json.Marshal(map[string]any{"tables": tables, "counts": counts})
+	put("complete.json", string(meta))
 	put("products.jsonl", `{"name":"Forbidden"}`)
 	if _, err = build(input, root, patterns); err == nil {
 		t.Fatal("guard")
