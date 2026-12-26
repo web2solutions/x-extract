@@ -58,4 +58,7 @@ def convert(base: Path, folder: Path, output: Path) -> None:
 
 
 if __name__ == "__main__":
-    convert(*map(Path, sys.argv[1:]))
+    from reservation import reserve
+
+    with reserve():
+        convert(*map(Path, sys.argv[1:]))

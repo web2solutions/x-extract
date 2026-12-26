@@ -43,3 +43,32 @@ func TestIntegrity(t *testing.T) {
 		t.Fatal("empty manifest")
 	}
 }
+
+// 034/FR-007, FR-009, AC-006.1
+func TestMeasurements(t *testing.T) {
+	a := Fact{ID: "a", Field: "halfLife", Kind: "plasma-half-life", Class: "publication", Value: "5", Span: "5", Source: "a", Confirmed: true}
+	b := a
+	b.Kind = "tissue-duration"
+	b.Value = "2"
+	b.Span = "2"
+	b.Confirmed = false
+	b.Class = "pubchem"
+	rows := resolve([]Fact{a, b}, nil)
+	if rows[1].State != "working" || len(rank(rows, "halfLife")) != 2 {
+		t.Fatal(rows)
+	}
+	c := b
+	c.Value = "4"
+	c.Span = "4"
+	if resolve([]Fact{b, c}, nil)[0].State != "conflict" {
+		t.Fatal("disagreement lost")
+	}
+	for _, v := range []string{"0.5 mg", "0,5 mg", "-5 mg", "- 5 mg", "+5 mg", "−5 mg", "25 mg", "5 mg/mL", "5 mg2"} {
+		if span(v, "5 mg") {
+			t.Fatal(v)
+		}
+	}
+	if !span("Dose: 5 mg.", "5 mg") || !span("Dose: 0,5 mg.", "0,5 mg") {
+		t.Fatal("complete evidence")
+	}
+}

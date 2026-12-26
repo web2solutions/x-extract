@@ -1,23 +1,11 @@
-"""Serialize Mac training with catalog inference and refuse memory pressure."""
+"""Train under the shared model lease."""
 
-import fcntl
-import os
 import subprocess
 import sys
-from pathlib import Path
 
-directory = Path.home() / ".cache" / "xcoach-lake"
-directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-with (directory / "model.lock").open("a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    if sys.platform == "darwin":
-        pressure = subprocess.check_output(
-            ["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"], text=True
-        )
-        if pressure.strip() != "1":
-            raise SystemExit("Training deferred under memory pressure")
-    os.nice(15)
-    os.environ.update(OMP_NUM_THREADS="2", VECLIB_MAXIMUM_THREADS="2")
+from reservation import reserve
+
+with reserve():
     subprocess.run(
         [
             "mlx_lm.lora",

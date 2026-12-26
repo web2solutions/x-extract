@@ -62,11 +62,12 @@ func verify(dir string) error {
 }
 
 type snapshot struct {
-	dir      string
-	patterns []string
-	sums     map[string]string
-	facts    []Fact
-	gaps     bytes.Buffer
+	confirmed map[[2]string]bool
+	dir       string
+	patterns  []string
+	sums      map[string]string
+	facts     []Fact
+	gaps      bytes.Buffer
 }
 
 func (s *snapshot) put(name string, b []byte) error {
@@ -93,18 +94,30 @@ func (s *snapshot) ingest(table string, b []byte) error {
 		str := func(k string) string { var v string; _ = json.Unmarshal(row[k], &v); return v }
 		id := str("id")
 		switch table {
+		case "food_confirmations":
+			if s.confirmed == nil {
+				s.confirmed = map[[2]string]bool{}
+			}
+			s.confirmed[[2]string{str("food_id"), str("field")}] = true
 		case "product_field_values":
 			value := str("value")
 			if value == "" && len(row["value"]) > 0 && row["value"][0] != '"' && string(row["value"]) != "null" {
 				value = string(row["value"])
 			}
-			s.facts = append(s.facts, Fact{ID: str("product_id"), Field: str("field"), Source: str("source_key"), Value: value, Span: value, Locator: table + "/" + id, Confirmed: string(row["confirmed"]) == "true"})
+			s.facts = append(s.facts, Fact{ID: str("product_id"), Field: str("field"), Kind: str("fact_kind"), Class: str("class"), CitationID: str("citation_public_id"), CID: str("citation_cid"), Source: str("source_key"), Value: value, Span: value, Locator: table + "/" + id, Confirmed: string(row["confirmed"]) == "true"})
 		case "food_nutrients":
 			v := string(row["snapshot"])
 			if v == "null" {
 				v = ""
 			}
 			s.facts = append(s.facts, Fact{ID: str("food_id"), Field: "nutrient." + str("nutrient"), Source: "catalog-snapshot", Locator: table + "/" + str("food_id") + "/" + str("nutrient"), Value: v, Span: v})
+			if s.confirmed[[2]string{str("food_id"), str("nutrient")}] {
+				value := string(row["working"])
+				if value == "" || value == "null" {
+					return invalid
+				}
+				s.facts = append(s.facts, Fact{ID: str("food_id"), Field: "nutrient." + str("nutrient"), Source: "operator", Locator: "food_confirmations/" + str("food_id") + "/" + str("nutrient"), Value: value, Span: value, Confirmed: true})
+			}
 		case "foods", "products":
 			if id != "" && str("name") != "" && table == "products" {
 				s.facts = append(s.facts, Fact{ID: id, Field: "name", Source: "catalog-snapshot", Locator: table + "/" + id, Span: str("name"), Value: str("name")})
@@ -129,15 +142,11 @@ func (s *snapshot) ingest(table string, b []byte) error {
 	return s.put(table+".jsonl", b)
 }
 func (s *snapshot) load(input string) error {
-	meta, err := read(input, "complete.json")
-	var header struct {
-		Tables []string
-		Counts map[string]int
-	}
-	if err != nil || json.Unmarshal(meta, &header) != nil || len(header.Counts) != len(tables) || strings.Join(header.Tables, " ") != strings.Join(tables, " ") {
+	header, files, err := validateInputs(input)
+	if err != nil {
 		return invalid
 	}
-	if err = s.put("complete.json", meta); err != nil {
+	if err = s.put("complete.json", header.meta); err != nil {
 		return err
 	}
 	for _, table := range tables {
@@ -145,23 +154,14 @@ func (s *snapshot) load(input string) error {
 		if err != nil {
 			return err
 		}
-		count, ok := header.Counts[table]
-		actual := 0
-		if len(b) > 0 {
-			actual = bytes.Count(b, []byte("\n")) + 1
-		}
-		if !ok || count != actual {
+		if digest(b) != header.JSONL[table] {
 			return invalid
 		}
 		if err = s.ingest(table, b); err != nil {
 			return err
 		}
 	}
-	seeds, err := read(input, "seeds.json")
-	var files []struct{ Name, Raw string }
-	if err != nil || json.Unmarshal(seeds, &files) != nil {
-		return invalid
-	}
+	seeds := header.rawSeeds
 	found := false
 	for _, f := range files {
 		if !json.Valid([]byte(f.Raw)) {

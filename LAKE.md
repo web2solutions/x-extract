@@ -42,3 +42,9 @@ python training/evaluate.py out/data/test.jsonl
 ```
 
 The rule set supplies synthetic labels for catalog name agreement only. It does not teach pharmacology. The original 18 prompts are a subset of the expanded 42. Checkpoint 120 scored 18/18 and 39/42 respectively before filtering. Keep the exact validator active and the model advisory. Evaluate every imported model since quantization differs across runtimes.
+
+## Contract and model acceptance
+
+Version 1 requires all 37 JSONL families, counts and SHA-256 digests, plus the 27 named seed inputs with individual digests. Re-export older inputs before building or promoting. A confirmed operator nutrient, including zero, takes precedence over its retained snapshot. Kind separates measurements within a field. Decisions must match Kind and Class as well as the cited value and span.
+
+The 39/42 result does not qualify for generation. The evaluator records the Ollama digest and the exact 42-case policy in ~/.cache/xcoach-lake/evaluation.json under the shared lease. Missing, failed or stale evaluations produce abstention. Deterministic retrieval remains available. Evaluation unloads each response immediately. No model or evaluation receipt belongs in source control.

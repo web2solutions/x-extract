@@ -8,8 +8,8 @@ import (
 )
 
 type claim struct {
-	Locator, Field, Value string
-	Identity              chem
+	Locator, Field, Kind, Value string
+	Identity                    chem
 }
 type bundle struct {
 	Registry  map[string]chem
@@ -41,7 +41,7 @@ func (b bundle) apply(s *snapshot) {
 			if c.Locator == "" || e.Locator != c.Locator || !opaque.MatchString(e.Source) || !opaque.MatchString(e.Class) || !span(e.Span, c.Value) {
 				continue
 			}
-			s.facts = append(s.facts, Fact{ID: ids[0], Field: c.Field, Value: c.Value, Span: e.Span, Source: e.Source, Locator: e.Locator})
+			s.facts = append(s.facts, Fact{ID: ids[0], Field: c.Field, Kind: c.Kind, Class: e.Class, Value: c.Value, Span: e.Span, Source: e.Source, Locator: e.Locator})
 			found = true
 		}
 		if !found {

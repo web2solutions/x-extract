@@ -45,7 +45,7 @@ func rank(rows []Fact, query string) [][]Fact {
 		if f.State == "gap" {
 			continue
 		}
-		k := key{f.ID, f.Field}
+		k := key{f.ID, f.Field, f.Kind}
 		groups[k] = append(groups[k], f)
 		if f.Field == "name" {
 			names[f.ID] += " " + f.Value
@@ -59,7 +59,7 @@ func rank(rows []Fact, query string) [][]Fact {
 	docs := []doc{}
 	df := vector{}
 	for k, g := range groups {
-		text := k.field + " " + names[k.id]
+		text := k.kind + " " + k.field + " " + names[k.id]
 		for _, f := range g {
 			text += " " + f.Value
 		}
@@ -91,6 +91,9 @@ func rank(rows []Fact, query string) [][]Fact {
 		}
 		if a.k.id != b.k.id {
 			return a.k.id < b.k.id
+		}
+		if a.k.field == b.k.field {
+			return a.k.kind < b.k.kind
 		}
 		return a.k.field < b.k.field
 	})
@@ -149,6 +152,10 @@ func review(g []Fact, model string) (string, error) {
 		return "", err
 	}
 	client := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	before, err := evaluated(&client, model)
+	if err != nil {
+		return "", err
+	}
 	res, err := client.Post("http://127.0.0.1:11434/api/chat", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -157,6 +164,10 @@ func review(g []Fact, model string) (string, error) {
 	var result struct{ Message struct{ Content string } }
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&result) != nil {
 		return "", errors.New("model unavailable")
+	}
+	after, err := evaluated(&client, model)
+	if err != nil || before != after {
+		return "", invalid
 	}
 	label := strings.TrimSpace(result.Message.Content)
 	if !grounded(g, label) {

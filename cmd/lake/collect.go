@@ -37,7 +37,15 @@ func span(text, value string) bool {
 	if strings.TrimSpace(value) == "" {
 		return false
 	}
-	return regexp.MustCompile(`(^|[^\pL\pN])` + regexp.QuoteMeta(value) + `($|[^\pL\pN])`).MatchString(text)
+	value = strings.TrimSpace(value)
+	left := `(^|[^\pL\pN])`
+	if regexp.MustCompile(`^[\pN.,]`).MatchString(value) {
+		left = `(^|[^\pL\pN.,+−–/-])`
+		if regexp.MustCompile(`[+−–/-]\s+` + regexp.QuoteMeta(value)).MatchString(text) {
+			return false
+		}
+	}
+	return regexp.MustCompile(left + regexp.QuoteMeta(value) + `($|[^\pL\pN/.,]|[.,]($|[^\pN]))`).MatchString(text)
 }
 
 var privatePath = regexp.MustCompile("(?i)(login|sign[-_]?in|register|account|auth|session|password|profile|admin|conta|entrar|cadastro|perfil|dashboard|checkout|token|secret)")
@@ -147,7 +155,7 @@ func (c *collector) extract(r request) evidence {
 		}
 		switch n.Parent.Data {
 		case "p", "li", "td", "th", "span", "article", "div":
-			if strings.Contains(n.Data, r.Quote) {
+			if span(n.Data, r.Quote) {
 				found = true
 			}
 		}

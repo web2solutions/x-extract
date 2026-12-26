@@ -6,11 +6,12 @@ import (
 )
 
 type Fact struct {
+	Kind, Class, CitationID, CID                          string
 	ID, Field, Value, Source, Span, Locator, State, Agent string
 	Confirmed                                             bool
 }
-type Decision struct{ ID, Field, Value, Source, Span, Agent string }
-type key struct{ id, field string }
+type Decision struct{ ID, Field, Kind, Class, Value, Source, Span, Agent string }
+type key struct{ id, field, kind string }
 
 func guard(data []byte, patterns []string) error {
 	folded := strings.ToLower(string(data))
@@ -40,7 +41,7 @@ func resolve(input []Fact, decisions []Decision) []Fact {
 		if f.ID == "" || f.Source == "" || f.Field == "" || strings.TrimSpace(f.Value) == "" || !strings.Contains(f.Span, f.Value) {
 			continue
 		}
-		k := key{f.ID, f.Field}
+		k := key{f.ID, f.Field, f.Kind}
 		groups[k] = append(groups[k], i)
 	}
 	for _, indices := range groups {
@@ -54,7 +55,7 @@ func resolve(input []Fact, decisions []Decision) []Fact {
 				confirmed[f.Value] = true
 			}
 			for _, d := range decisions {
-				if d.Agent != "" && d.ID == f.ID && d.Field == f.Field && d.Value == f.Value && d.Source == f.Source && d.Span == f.Span {
+				if d.Agent != "" && d.ID == f.ID && d.Kind == f.Kind && d.Class == f.Class && d.Field == f.Field && d.Value == f.Value && d.Source == f.Source && d.Span == f.Span {
 					picks[d.Value] = d
 				}
 			}
@@ -72,7 +73,7 @@ func resolve(input []Fact, decisions []Decision) []Fact {
 				f.State = "working"
 			case len(picks) != 1:
 				f.State = "conflict"
-			case picks[f.Value].Source == f.Source && picks[f.Value].Span == f.Span:
+			case picks[f.Value].Class == f.Class && picks[f.Value].Source == f.Source && picks[f.Value].Span == f.Span:
 				f.State = "agent-resolved"
 				f.Agent = picks[f.Value].Agent
 			default:

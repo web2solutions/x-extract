@@ -29,16 +29,15 @@ type release struct {
 var seedName = regexp.MustCompile("^(seed|tools/seed/data|packages/adapters/data)/[a-zA-Z0-9_-]+[.]json$")
 
 func promote(dir, root string) (string, error) {
+	_, files, err := validateInputs(dir)
+	if err != nil {
+		return "", err
+	}
 	rows, err := lookup(dir, "", "")
 	if err != nil {
 		return "", err
 	}
-	seeds, err := read(dir, "seeds.json")
-	if err != nil || verify(dir) != nil {
-		return "", invalid
-	}
-	var files []struct{ Name, Raw string }
-	if json.Unmarshal(seeds, &files) != nil || len(files) == 0 {
+	if verify(dir) != nil {
 		return "", invalid
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
